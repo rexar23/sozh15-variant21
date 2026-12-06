@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Жалдау тізілімі</title>
+<style>
+body{margin:0;background:#edf2ef;color:#18362e;font:16px system-ui}main{max-width:1060px;margin:auto;padding:32px 18px}
+h1{font-size:clamp(30px,5vw,50px);margin:0}h2{margin:0 0 14px}
+section{background:white;border:1px solid #d1ded8;border-radius:14px;padding:20px;margin-top:16px}
+form{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{display:grid;gap:5px;min-width:130px}
+input,select,button{font:inherit;padding:8px;border:1px solid #9eb4a9;border-radius:6px}input{width:130px}
+button{background:#21654d;color:white;cursor:pointer}ul{padding-left:22px}li{margin:6px 0}#status{min-height:1.5em}
+</style>
+</head>
+<body><main>
+<h1>Жалдау тізілімі</h1>
+<p id="status" role="status" aria-live="polite"></p>
+<section><h2>Мүлік иелері</h2>
+<form data-table="owners"><label>Аты-жөні<input name="name" required maxlength="120"></label><button>Иені қосу</button></form>
+<ul id="owners"></ul></section>
+<section><h2>Мүлік нысандары</h2>
+<form data-table="properties">
+<label>Нысан атауы<input name="title" required maxlength="120"></label>
+<label>Иесі<select name="owner_id" required></select></label>
+<label>Айлық баға, ₸<input name="price" type="number" min="1" required></label>
+<label>Аудан, м²<input name="area" type="number" min="1" required></label><button>Нысанды қосу</button>
+</form>
+<h3>Баға және аудан бойынша іздеу</h3>
+<form id="filters">
+<label>Баға, кемінде<input name="min_price" type="number" min="1"></label>
+<label>Баға, ең көбі<input name="max_price" type="number" min="1"></label>
+<label>Аудан, кемінде<input name="min_area" type="number" min="1"></label>
+<label>Аудан, ең көбі<input name="max_area" type="number" min="1"></label>
+<button>Іздеу</button><button type="reset">Тазарту</button></form>
+<ul id="properties"></ul></section>
+<section><h2>Жалдау өтінімдері</h2>
+<form data-table="requests">
+<label>Өтініш беруші<input name="applicant" required maxlength="120"></label>
+<label>Нысан<select name="property_id" required></select></label><button>Өтінім қосу</button></form>
+<ul id="requests"></ul></section>
+</main>
+<script>
+const statusBox = document.querySelector('#status');
+const filters = document.querySelector('#filters');
+async function api(table, options, query = '') {
+    const response = await fetch('/api/' + table + query, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+}
+function list(id, rows, format) {
+    const items = rows.length ? rows.map(format) : ['Жазба жоқ'];
+    document.getElementById(id).replaceChildren(...items.map(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+    }));
+}
+function choices(name, rows, field) {
+    const select = document.querySelector('[name=' + name + ']');
+    const previous = select.value;
+    select.replaceChildren(new Option('Таңдаңыз', ''), ...rows.map(row => new Option(row[field], row.id)));
+    if (rows.some(row => String(row.id) === previous)) select.value = previous;
+}
+async function search() {
+    const query = new URLSearchParams([...new FormData(filters)].filter(([, value]) => value));
+    const rows = await api('properties', undefined, '?' + query);
+    list('properties', rows, row => row.title + ' · ' + row.price + ' ₸ · ' + row.area + ' м² · ' + row.owner);
+}
+async function refresh() {
+    const [owners, properties, requests] = await Promise.all(['owners', 'properties', 'requests'].map(key => api(key)));
+    list('owners', owners, row => row.name);
+    list('requests', requests, row => row.applicant + ' — ' + row.property);
+    choices('owner_id', owners, 'name');
+    choices('property_id', properties, 'title');
+    await search();
+}
+function showError(error) { statusBox.textContent = error.message; }
+for (const form of document.querySelectorAll('[data-table]')) {
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const body = Object.fromEntries(new FormData(form));
+        for (const field of ['owner_id', 'property_id', 'price', 'area']) {
+            if (field in body) body[field] = Number(body[field]);
+        }
+        try {
+            await api(form.dataset.table, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+            form.reset();
+            statusBox.textContent = 'Жазба сақталды.';
+            await refresh();
+        } catch (error) { showError(error); }
+    });
+}
+filters.addEventListener('submit', event => {
+    event.preventDefault();
+    statusBox.textContent = '';
+    search().catch(showError);
+});
+filters.addEventListener('reset', () => {
+    statusBox.textContent = '';
+    setTimeout(() => search().catch(showError), 0);
+});
+refresh().catch(showError);
+</script>
+</body></html>
