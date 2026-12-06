@@ -19,11 +19,22 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Build and deploy locally
         run: bash deploy.sh
-      - name: Container backup and restore
+      - name: Container backup, failure and restore
         run: |
+          base=http://127.0.0.1:8080
+          curl -fsS -H 'Content-Type: application/json' \
+            -d '{"name":"Demo owner"}' "$base/api/owners"
           dump=$(bash backup.sh)
+          curl -fsS -H 'Content-Type: application/json' \
+            -d '{"name":"After backup"}' "$base/api/owners"
+          docker compose stop app
+          code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$base/health")
+          test "$code" = 502 || test "$code" = 504
+          docker compose logs --no-color proxy | awk '/GET \/health/ && /50[24]/'
           bash restore.sh "$dump"
           bash status.sh
+          curl -fsS "$base/api/owners" | python -c \
+            'import json,sys; assert [r["name"] for r in json.load(sys.stdin)] == ["Demo owner"]'
       - name: Container user and ports
         run: |
           test "$(docker compose exec -T app id -u)" = "10001"
